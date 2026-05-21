@@ -17,6 +17,38 @@ public class TurnoService
         _time = time;
     }
 
+    public Task<List<Turno>> ObtenerTodosAsync()
+    {
+        return _context.Turnos
+            .Include(t => t.Paciente)
+            .Include(t => t.Medico)
+            .ToListAsync();
+    }
+
+    public Task<Turno?> ObtenerPorIdAsync(int id)
+    {
+        return _context.Turnos
+            .Include(t => t.Paciente)
+            .Include(t => t.Medico)
+            .FirstOrDefaultAsync(t => t.Id == id);
+    }
+
+    public async Task<TurnoServiceResult<Turno>> ActualizarEstadoAsync(int id, EstadoTurno nuevoEstado)
+    {
+        if (nuevoEstado == EstadoTurno.NoShow || nuevoEstado == EstadoTurno.Cancelado)
+            return TurnoServiceResult<Turno>.Fail(
+                "Para registrar una ausencia use POST /turnos/{id}/ausencia. Para cancelar use POST /turnos/{id}/cancelar.",
+                400);
+
+        var turno = await _context.Turnos.FindAsync(id);
+        if (turno is null)
+            return TurnoServiceResult<Turno>.Fail("Turno no encontrado.", 404);
+
+        turno.Estado = nuevoEstado;
+        await _context.SaveChangesAsync();
+        return TurnoServiceResult<Turno>.Ok(turno);
+    }
+
     public async Task<TurnoServiceResult<Turno>> CrearAsync(Turno turno)
     {
         var now = Now();
