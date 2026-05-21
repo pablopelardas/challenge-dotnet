@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using TurnosMedicos.Data;
 using TurnosMedicos.Helpers;
 using TurnosMedicos.Models;
+using TurnosMedicos.Services;
 
 namespace TurnosMedicos.Controllers;
 
@@ -11,10 +12,12 @@ namespace TurnosMedicos.Controllers;
 public class TurnosController : ControllerBase
 {
     private readonly AppDbContext _context;
+    private readonly TurnoService _turnoService;
 
-    public TurnosController(AppDbContext context)
+    public TurnosController(AppDbContext context, TurnoService turnoService)
     {
         _context = context;
+        _turnoService = turnoService;
     }
 
     [HttpGet]
@@ -41,29 +44,11 @@ public class TurnosController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> CrearTurno([FromBody] Turno turno)
     {
-        var paciente = await _context.Pacientes.FindAsync(turno.PacienteId);
-        if (paciente == null)
-            return NotFound(new { mensaje = "Paciente no encontrado." });
+        var result = await _turnoService.CrearAsync(turno);
+        if (!result.Success)
+            return StatusCode(result.StatusCode, new { mensaje = result.Error });
 
-        if (paciente.Bloqueado)
-            return BadRequest(new { mensaje = "El paciente se encuentra bloqueado para agendar turnos online." });
-
-        var medicoExiste = await _context.Medicos.AnyAsync(m => m.Id == turno.MedicoId);
-        if (!medicoExiste)
-            return NotFound(new { mensaje = "Médico no encontrado." });
-
-        var turnoConflicto = await _context.Turnos.AnyAsync(t =>
-            t.MedicoId == turno.MedicoId &&
-            t.FechaHora == turno.FechaHora &&
-            t.Estado != EstadoTurno.Cancelado);
-        if (turnoConflicto)
-            return BadRequest(new { mensaje = "El médico ya tiene un turno en ese horario." });
-
-        turno.FechaCreacion = DateTime.UtcNow;
-        turno.Estado = EstadoTurno.Pendiente;
-        _context.Turnos.Add(turno);
-        await _context.SaveChangesAsync();
-        return CreatedAtAction(nameof(GetById), new { id = turno.Id }, turno);
+        return CreatedAtAction(nameof(GetById), new { id = result.Value!.Id }, result.Value);
     }
 
     [HttpGet("cancelar/{id}")]
