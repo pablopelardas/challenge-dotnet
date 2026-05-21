@@ -1,0 +1,125 @@
+using Microsoft.EntityFrameworkCore;
+using TurnosMedicos.Data;
+using TurnosMedicos.Models;
+
+namespace TurnosMedicos.Services;
+
+public class TurnoService
+{
+    private readonly AppDbContext _context;
+    private readonly NoShowPolicyService _policy;
+
+    public TurnoService(AppDbContext context, NoShowPolicyService policy)
+    {
+        _context = context;
+        _policy = policy;
+    }
+
+    public async Task<TurnoServiceResult<Turno>> CrearAsync(Turno turno, DateTime now)
+    {
+        if (turno.PacienteId is null)
+            return TurnoServiceResult<Turno>.Fail("Paciente es obligatorio.", 400);
+
+        var paciente = await _context.Pacientes.FindAsync(turno.PacienteId);
+        if (paciente is null)
+            return TurnoServiceResult<Turno>.Fail("Paciente no encontrado.", 404);
+
+        var bloqueo = _policy.EvaluarBloqueo(paciente, now);
+        if (bloqueo.EstaBloqueado)
+        {
+            if (bloqueo.PlazoVencido)
+            {
+                paciente.Bloqueado = false;
+                paciente.FechaBloqueo = null;
+                paciente.NoShowCount = 0;
+            }
+            else
+            {
+                var msg = bloqueo.FechaFinBloqueo is null
+                    ? "El paciente esta bloqueado para agendar turnos online."
+                    : $"El paciente esta bloqueado para agendar turnos online hasta el {bloqueo.FechaFinBloqueo:dd/MM/yyyy HH:mm}.";
+                return TurnoServiceResult<Turno>.Fail(msg, 400);
+            }
+        }
+
+        if (!await _context.Medicos.AnyAsync(m => m.Id == turno.MedicoId))
+            return TurnoServiceResult<Turno>.Fail("Medico no encontrado.", 404);
+
+        if (turno.FechaHora <= now)
+            return TurnoServiceResult<Turno>.Fail("La fecha del turno debe ser futura.", 400);
+
+        var conflicto = await _context.Turnos.AnyAsync(t =>
+            t.MedicoId == turno.MedicoId &&
+            t.FechaHora == turno.FechaHora &&
+            t.Estado != EstadoTurno.Cancelado);
+        if (conflicto)
+            return TurnoServiceResult<Turno>.Fail("El medico ya tiene un turno en ese horario.", 400);
+
+        turno.FechaCreacion = now;
+        turno.Estado = EstadoTurno.Pendiente;
+        _context.Turnos.Add(turno);
+        await _context.SaveChangesAsync();
+        return TurnoServiceResult<Turno>.Ok(turno);
+    }
+
+    public async Task<TurnoServiceResult<Turno>> CancelarAsync(int id, DateTime now)
+    {
+        var turno = await _context.Turnos
+            .Include(t => t.Paciente)
+            .FirstOrDefaultAsync(t => t.Id == id);
+        if (turno is null)
+            return TurnoServiceResult<Turno>.Fail("Turno no encontrado.", 404);
+
+        var resultado = _policy.EvaluarCancelacion(turno, now);
+        if (resultado == CancelacionResultado.NoOp)
+            return TurnoServiceResult<Turno>.Ok(turno);
+
+        turno.Estado = EstadoTurno.Cancelado;
+        if (resultado == CancelacionResultado.Tardia && turno.Paciente is not null)
+            AplicarPenalizacion(turno.Paciente, now);
+
+        await _context.SaveChangesAsync();
+        return TurnoServiceResult<Turno>.Ok(turno);
+    }
+
+    public async Task<TurnoServiceResult<Turno>> MarcarAusenciaAsync(int id, DateTime now)
+    {
+        var turno = await _context.Turnos
+            .Include(t => t.Paciente)
+            .FirstOrDefaultAsync(t => t.Id == id);
+        if (turno is null)
+            return TurnoServiceResult<Turno>.Fail("Turno no encontrado.", 404);
+
+        var resultado = _policy.EvaluarAusencia(turno, now);
+        switch (resultado)
+        {
+            case AusenciaResultado.NoOp:
+                return TurnoServiceResult<Turno>.Ok(turno);
+            case AusenciaResultado.TurnoFuturo:
+                return TurnoServiceResult<Turno>.Fail("El turno todavia no ocurrio.", 400);
+        }
+
+        turno.Estado = EstadoTurno.NoShow;
+        if (turno.Paciente is not null)
+            AplicarPenalizacion(turno.Paciente, now);
+
+        await _context.SaveChangesAsync();
+        return TurnoServiceResult<Turno>.Ok(turno);
+    }
+
+    private static void AplicarPenalizacion(Paciente paciente, DateTime now)
+    {
+        paciente.NoShowCount++;
+        if (paciente.NoShowCount >= NoShowPolicyService.LimiteAusencias)
+        {
+            paciente.Bloqueado = true;
+            paciente.FechaBloqueo = now;
+        }
+    }
+}
+
+public record TurnoServiceResult<T>(bool Success, T? Value, string? Error, int StatusCode)
+{
+    public static TurnoServiceResult<T> Ok(T value) => new(true, value, null, 200);
+    public static TurnoServiceResult<T> Fail(string error, int statusCode) => new(false, default, error, statusCode);
+}

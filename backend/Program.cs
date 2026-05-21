@@ -1,10 +1,14 @@
 using Microsoft.EntityFrameworkCore;
 using TurnosMedicos.Data;
+using TurnosMedicos.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite("Data Source=turnos.db"));
+
+builder.Services.AddScoped<NoShowPolicyService>();
+builder.Services.AddScoped<TurnoService>();
 
 builder.Services.AddControllers().AddJsonOptions(options =>
 {
