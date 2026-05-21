@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using TurnosMedicos.Models;
 
 namespace TurnosMedicos.Data;
@@ -11,6 +12,12 @@ public class AppDbContext : DbContext
     public DbSet<Turno> Turnos { get; set; }
     public DbSet<Medico> Medicos { get; set; }
     public DbSet<Sucursal> Sucursales { get; set; }
+
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        configurationBuilder.Properties<DateTime>().HaveConversion<UtcDateTimeConverter>();
+        configurationBuilder.Properties<DateTime?>().HaveConversion<NullableUtcDateTimeConverter>();
+    }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -61,5 +68,25 @@ public class AppDbContext : DbContext
             new Turno { Id =  9, PacienteId = 1, MedicoId = 3, FechaHora = new DateTime(2026, 4,  4, 11, 0, 0), Estado = EstadoTurno.Atendido,   FechaCreacion = new DateTime(2026, 3, 30), Motivo = "Electrocardiograma de rutina" },
             new Turno { Id = 10, PacienteId = 8, MedicoId = 4, FechaHora = new DateTime(2026, 5,  3, 16, 0, 0), Estado = EstadoTurno.Pendiente,  FechaCreacion = new DateTime(2026, 4, 26), Motivo = "Primera consulta"             }
         );
+    }
+}
+
+internal class UtcDateTimeConverter : ValueConverter<DateTime, DateTime>
+{
+    public UtcDateTimeConverter()
+        : base(
+            v => v.Kind == DateTimeKind.Local ? v.ToUniversalTime() : v,
+            v => DateTime.SpecifyKind(v, DateTimeKind.Utc))
+    {
+    }
+}
+
+internal class NullableUtcDateTimeConverter : ValueConverter<DateTime?, DateTime?>
+{
+    public NullableUtcDateTimeConverter()
+        : base(
+            v => v.HasValue && v.Value.Kind == DateTimeKind.Local ? v.Value.ToUniversalTime() : v,
+            v => v.HasValue ? DateTime.SpecifyKind(v.Value, DateTimeKind.Utc) : (DateTime?)null)
+    {
     }
 }
