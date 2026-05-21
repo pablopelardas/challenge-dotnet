@@ -11,7 +11,7 @@
       <div class="detail-row"><span class="label">Estado</span><span>{{ turno.estado }}</span></div>
       <div class="detail-row"><span class="label">Motivo</span><span>{{ turno.motivo }}</span></div>
 
-      <div style="margin-top: 24px">
+      <div v-if="esActivo" style="margin-top: 24px">
         <div class="form-group">
           <label>Cambiar estado</label>
           <select v-model="nuevoEstado">
@@ -24,10 +24,13 @@
         <button @click="cambiarEstado" style="margin-bottom: 16px">Actualizar estado</button>
       </div>
 
-      <div style="display: flex; gap: 10px">
+      <div v-if="esActivo" style="display: flex; gap: 10px">
         <button class="btn-danger" @click="cancelar">Cancelar turno</button>
-        <button @click="marcarAusencia">Marcar ausencia</button>
+        <button v-if="puedeMarcarAusencia" @click="marcarAusencia">Marcar ausencia</button>
       </div>
+      <p v-else style="margin-top: 24px; color: #666; font-size: 13px">
+        Este turno está en estado terminal ({{ turno.estado }}) — no admite más cambios.
+      </p>
     </div>
     <p v-else>Cargando...</p>
   </div>
@@ -43,6 +46,15 @@ export default {
       turno: null,
       nuevoEstado: 'Pendiente',
       estados: ['Pendiente', 'Confirmado', 'Atendido']
+    }
+  },
+  computed: {
+    esActivo() {
+      return this.turno?.estado === 'Pendiente' || this.turno?.estado === 'Confirmado'
+    },
+    puedeMarcarAusencia() {
+      if (!this.esActivo) return false
+      return new Date(this.turno.fechaHora) < new Date()
     }
   },
   async mounted() {
@@ -70,6 +82,9 @@ export default {
       }
     },
     async cancelar() {
+      if (!confirm('¿Cancelar este turno? Si la cancelación es con menos de 24h de anticipación se registra como ausencia.')) {
+        return
+      }
       try {
         await turnosApi.cancelar(this.turno.id)
         await this.cargar()
@@ -78,6 +93,9 @@ export default {
       }
     },
     async marcarAusencia() {
+      if (!confirm('¿Marcar al paciente como ausente? Suma una ausencia. Con 3, queda bloqueado 30 días.')) {
+        return
+      }
       try {
         await turnosApi.marcarAusencia(this.turno.id)
         await this.cargar()
@@ -101,5 +119,10 @@ export default {
   font-weight: 600;
   color: #666;
   flex-shrink: 0;
+}
+.detail-row > span:last-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 </style>

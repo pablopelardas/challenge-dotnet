@@ -24,10 +24,15 @@
           <td>
             <span :class="['badge', `badge-${turno.estado?.toLowerCase()}`]">{{ turno.estado }}</span>
           </td>
-          <td>{{ turno.motivo }}</td>
+          <td class="td-motivo" :title="turno.motivo">{{ truncate(turno.motivo, 60) }}</td>
           <td>
             <router-link :to="`/turnos/${turno.id}`">Ver</router-link>
-            <button class="btn-danger" style="margin-left: 8px" @click="cancelar(turno.id)">Cancelar</button>
+            <button
+              v-if="esActivo(turno.estado)"
+              class="btn-danger"
+              style="margin-left: 8px"
+              @click="cancelar(turno.id)"
+            >Cancelar</button>
           </td>
         </tr>
       </tbody>
@@ -53,6 +58,13 @@ export default {
     formatFecha(fecha) {
       return new Date(fecha).toLocaleString('es-AR')
     },
+    esActivo(estado) {
+      return estado === 'Pendiente' || estado === 'Confirmado'
+    },
+    truncate(s, n) {
+      if (!s) return ''
+      return s.length > n ? s.slice(0, n).trimEnd() + '…' : s
+    },
     async cargar() {
       try {
         const res = await turnosApi.getAll()
@@ -62,6 +74,9 @@ export default {
       }
     },
     async cancelar(id) {
+      if (!confirm('¿Cancelar este turno? Si la cancelación es con menos de 24h de anticipación se registra como ausencia.')) {
+        return
+      }
       try {
         await turnosApi.cancelar(id)
         await this.cargar()
@@ -85,4 +100,9 @@ export default {
 .badge-cancelado   { background: #f8d7da; color: #721c24; }
 .badge-atendido    { background: #d1ecf1; color: #0c5460; }
 .badge-noshow      { background: #e2e3e5; color: #383d41; }
+.td-motivo {
+  max-width: 280px;
+  white-space: normal;
+  word-break: break-word;
+}
 </style>
