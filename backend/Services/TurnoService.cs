@@ -33,32 +33,35 @@ public class TurnoService
             .FirstOrDefaultAsync(t => t.Id == id);
     }
 
-    public async Task<TurnoServiceResult<Turno>> ActualizarEstadoAsync(int id, EstadoTurno nuevoEstado)
+    public async Task<ServiceResult<Turno>> ActualizarEstadoAsync(int id, EstadoTurno nuevoEstado)
     {
         if (nuevoEstado == EstadoTurno.NoShow || nuevoEstado == EstadoTurno.Cancelado)
-            return TurnoServiceResult<Turno>.Fail(
+            return ServiceResult<Turno>.Fail(
                 "Para registrar una ausencia use POST /turnos/{id}/ausencia. Para cancelar use POST /turnos/{id}/cancelar.",
                 400);
 
         var turno = await _context.Turnos.FindAsync(id);
         if (turno is null)
-            return TurnoServiceResult<Turno>.Fail("Turno no encontrado.", 404);
+            return ServiceResult<Turno>.Fail("Turno no encontrado.", 404);
 
         turno.Estado = nuevoEstado;
         await _context.SaveChangesAsync();
-        return TurnoServiceResult<Turno>.Ok(turno);
+        return ServiceResult<Turno>.Ok(turno);
     }
 
-    public async Task<TurnoServiceResult<Turno>> CrearAsync(Turno turno)
+    public async Task<ServiceResult<Turno>> CrearAsync(Turno turno)
     {
         var now = Now();
 
         if (turno.PacienteId is null)
-            return TurnoServiceResult<Turno>.Fail("Paciente es obligatorio.", 400);
+            return ServiceResult<Turno>.Fail("Paciente es obligatorio.", 400);
 
         var paciente = await _context.Pacientes.FindAsync(turno.PacienteId);
         if (paciente is null)
-            return TurnoServiceResult<Turno>.Fail("Paciente no encontrado.", 404);
+            return ServiceResult<Turno>.Fail("Paciente no encontrado.", 404);
+
+        if (!paciente.isActive)
+            return ServiceResult<Turno>.Fail("El paciente esta inactivo y no puede agendar turnos.", 400);
 
         var bloqueo = _policy.EvaluarBloqueo(paciente);
         if (bloqueo.EstaBloqueado)
@@ -74,65 +77,65 @@ public class TurnoService
                 var msg = bloqueo.FechaFinBloqueo is null
                     ? "El paciente esta bloqueado para agendar turnos online."
                     : $"El paciente esta bloqueado para agendar turnos online hasta el {bloqueo.FechaFinBloqueo:dd/MM/yyyy HH:mm}.";
-                return TurnoServiceResult<Turno>.Fail(msg, 400);
+                return ServiceResult<Turno>.Fail(msg, 400);
             }
         }
 
         if (!await _context.Medicos.AnyAsync(m => m.Id == turno.MedicoId))
-            return TurnoServiceResult<Turno>.Fail("Medico no encontrado.", 404);
+            return ServiceResult<Turno>.Fail("Medico no encontrado.", 404);
 
         if (turno.FechaHora <= now)
-            return TurnoServiceResult<Turno>.Fail("La fecha del turno debe ser futura.", 400);
+            return ServiceResult<Turno>.Fail("La fecha del turno debe ser futura.", 400);
 
         var conflicto = await _context.Turnos.AnyAsync(t =>
             t.MedicoId == turno.MedicoId &&
             t.FechaHora == turno.FechaHora &&
             t.Estado != EstadoTurno.Cancelado);
         if (conflicto)
-            return TurnoServiceResult<Turno>.Fail("El medico ya tiene un turno en ese horario.", 400);
+            return ServiceResult<Turno>.Fail("El medico ya tiene un turno en ese horario.", 400);
 
         turno.FechaCreacion = now;
         turno.Estado = EstadoTurno.Pendiente;
         _context.Turnos.Add(turno);
         await _context.SaveChangesAsync();
-        return TurnoServiceResult<Turno>.Ok(turno);
+        return ServiceResult<Turno>.Ok(turno);
     }
 
-    public async Task<TurnoServiceResult<Turno>> CancelarAsync(int id)
+    public async Task<ServiceResult<Turno>> CancelarAsync(int id)
     {
         var turno = await _context.Turnos
             .Include(t => t.Paciente)
             .FirstOrDefaultAsync(t => t.Id == id);
         if (turno is null)
-            return TurnoServiceResult<Turno>.Fail("Turno no encontrado.", 404);
+            return ServiceResult<Turno>.Fail("Turno no encontrado.", 404);
 
         var resultado = _policy.EvaluarCancelacion(turno);
         if (resultado == CancelacionResultado.NoOp)
-            return TurnoServiceResult<Turno>.Ok(turno);
+            return ServiceResult<Turno>.Ok(turno);
 
         turno.Estado = EstadoTurno.Cancelado;
         if (resultado == CancelacionResultado.Tardia && turno.Paciente is not null)
             AplicarPenalizacion(turno.Paciente, Now());
 
         await _context.SaveChangesAsync();
-        return TurnoServiceResult<Turno>.Ok(turno);
+        return ServiceResult<Turno>.Ok(turno);
     }
 
-    public async Task<TurnoServiceResult<Turno>> MarcarAusenciaAsync(int id)
+    public async Task<ServiceResult<Turno>> MarcarAusenciaAsync(int id)
     {
         var turno = await _context.Turnos
             .Include(t => t.Paciente)
             .FirstOrDefaultAsync(t => t.Id == id);
         if (turno is null)
-            return TurnoServiceResult<Turno>.Fail("Turno no encontrado.", 404);
+            return ServiceResult<Turno>.Fail("Turno no encontrado.", 404);
 
         var resultado = _policy.EvaluarAusencia(turno);
         switch (resultado)
         {
             case AusenciaResultado.NoOp:
-                return TurnoServiceResult<Turno>.Ok(turno);
+                return ServiceResult<Turno>.Ok(turno);
             case AusenciaResultado.TurnoFuturo:
-                return TurnoServiceResult<Turno>.Fail("El turno todavia no ocurrio.", 400);
+                return ServiceResult<Turno>.Fail("El turno todavia no ocurrio.", 400);
         }
 
         turno.Estado = EstadoTurno.NoShow;
@@ -140,7 +143,7 @@ public class TurnoService
             AplicarPenalizacion(turno.Paciente, Now());
 
         await _context.SaveChangesAsync();
-        return TurnoServiceResult<Turno>.Ok(turno);
+        return ServiceResult<Turno>.Ok(turno);
     }
 
     private DateTime Now() => _time.GetUtcNow().UtcDateTime;
@@ -154,10 +157,4 @@ public class TurnoService
             paciente.FechaBloqueo = now;
         }
     }
-}
-
-public record TurnoServiceResult<T>(bool Success, T? Value, string? Error, int StatusCode)
-{
-    public static TurnoServiceResult<T> Ok(T value) => new(true, value, null, 200);
-    public static TurnoServiceResult<T> Fail(string error, int statusCode) => new(false, default, error, statusCode);
 }

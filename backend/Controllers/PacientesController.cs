@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using TurnosMedicos.Data;
 using TurnosMedicos.Models;
+using TurnosMedicos.Services;
 
 namespace TurnosMedicos.Controllers;
 
@@ -9,61 +8,50 @@ namespace TurnosMedicos.Controllers;
 [Route("[controller]")]
 public class PacientesController : ControllerBase
 {
-    private readonly AppDbContext _context;
+    private readonly PacienteService _pacienteService;
 
-    public PacientesController(AppDbContext context)
+    public PacientesController(PacienteService pacienteService)
     {
-        _context = context;
+        _pacienteService = pacienteService;
     }
 
     [HttpGet]
     public async Task<IActionResult> GetAll()
     {
-        var pacientes = await _context.Pacientes.ToListAsync();
+        var pacientes = await _pacienteService.ObtenerTodosAsync();
         return Ok(pacientes);
     }
 
     [HttpGet("{id}")]
     public async Task<IActionResult> GetById(int id)
     {
-        var paciente = await _context.Pacientes.FindAsync(id);
-        if (paciente == null) return NotFound();
+        var paciente = await _pacienteService.ObtenerPorIdAsync(id);
+        if (paciente is null) return NotFound();
         return Ok(paciente);
     }
 
     [HttpPost]
     public async Task<IActionResult> Create([FromBody] Paciente paciente)
     {
-        paciente.createdAt = DateTime.UtcNow;
-        paciente.isActive = true;
-        _context.Pacientes.Add(paciente);
-        await _context.SaveChangesAsync();
-        return CreatedAtAction(nameof(GetById), new { id = paciente.Id }, paciente);
+        var creado = await _pacienteService.CrearAsync(paciente);
+        return CreatedAtAction(nameof(GetById), new { id = creado.Id }, creado);
     }
 
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(int id, [FromBody] Paciente paciente)
     {
-        var existing = await _context.Pacientes.FindAsync(id);
-        if (existing == null) return NotFound();
-
-        existing.NombreCompleto = paciente.NombreCompleto;
-        existing.DNI = paciente.DNI;
-        existing.Email = paciente.Email;
-        existing.Telefono = paciente.Telefono;
-
-        await _context.SaveChangesAsync();
-        return Ok(existing);
+        var result = await _pacienteService.ActualizarAsync(id, paciente);
+        if (!result.Success)
+            return StatusCode(result.StatusCode, new { mensaje = result.Error });
+        return Ok(result.Value);
     }
 
     [HttpDelete("{id}")]
     public async Task<IActionResult> Delete(int id)
     {
-        var paciente = await _context.Pacientes.FindAsync(id);
-        if (paciente == null) return NotFound();
-
-        _context.Pacientes.Remove(paciente);
-        await _context.SaveChangesAsync();
+        var result = await _pacienteService.EliminarAsync(id);
+        if (!result.Success)
+            return StatusCode(result.StatusCode, new { mensaje = result.Error });
         return NoContent();
     }
 }

@@ -10,6 +10,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<NoShowPolicyService>();
 builder.Services.AddScoped<TurnoService>();
+builder.Services.AddScoped<PacienteService>();
 
 builder.Services.AddControllers().AddJsonOptions(options =>
 {
