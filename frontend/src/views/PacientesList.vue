@@ -23,7 +23,12 @@
           <td>{{ p.telefono }}</td>
           <td>{{ p.noShowCount }}</td>
           <td>
-            <span v-if="p.bloqueado" style="color: #d32f2f; font-weight: 600">Sí</span>
+            <template v-if="p.bloqueado">
+              <span style="color: #d32f2f; font-weight: 600">Sí</span>
+              <span v-if="fechaDesbloqueo(p)" style="display: block; font-size: 11px; color: #666">
+                hasta {{ formatFecha(fechaDesbloqueo(p)) }}
+              </span>
+            </template>
             <span v-else style="color: #388e3c">No</span>
           </td>
           <td>
@@ -37,7 +42,9 @@
 </template>
 
 <script>
-import { pacientesApi } from '../services/api'
+import { pacientesApi, getErrorMessage } from '../services/api'
+
+const DIAS_BLOQUEO = 30
 
 export default {
   name: 'PacientesList',
@@ -50,17 +57,26 @@ export default {
     try {
       const res = await pacientesApi.getAll()
       this.pacientes = res.data
-    } catch {
-      alert('Error al procesar la solicitud')
+    } catch (e) {
+      alert(getErrorMessage(e))
     }
   },
   methods: {
+    fechaDesbloqueo(p) {
+      if (!p.fechaBloqueo) return null
+      const d = new Date(p.fechaBloqueo)
+      d.setDate(d.getDate() + DIAS_BLOQUEO)
+      return d
+    },
+    formatFecha(d) {
+      return d.toLocaleDateString('es-AR')
+    },
     async eliminar(id) {
       try {
         await pacientesApi.delete(id)
         this.pacientes = this.pacientes.filter(p => p.id !== id)
-      } catch {
-        alert('Error al procesar la solicitud')
+      } catch (e) {
+        alert(getErrorMessage(e))
       }
     }
   }

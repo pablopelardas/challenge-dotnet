@@ -37,7 +37,7 @@
 </template>
 
 <script>
-import { turnosApi } from '../services/api'
+import { turnosApi, getErrorMessage } from '../services/api'
 
 export default {
   name: 'TurnosList',
@@ -47,19 +47,27 @@ export default {
     }
   },
   async mounted() {
-    try {
-      const res = await turnosApi.getAll()
-      this.turnos = res.data
-    } catch {
-      alert('Error al procesar la solicitud')
-    }
+    await this.cargar()
   },
   methods: {
     formatFecha(fecha) {
       return new Date(fecha).toLocaleString('es-AR')
     },
+    async cargar() {
+      try {
+        const res = await turnosApi.getAll()
+        this.turnos = res.data
+      } catch (e) {
+        alert(getErrorMessage(e))
+      }
+    },
     async cancelar(id) {
-      await turnosApi.cancelar(id)
+      try {
+        await turnosApi.cancelar(id)
+        await this.cargar()
+      } catch (e) {
+        alert(getErrorMessage(e))
+      }
     }
   }
 }

@@ -17,6 +17,9 @@
           <select v-model="nuevoEstado">
             <option v-for="e in estados" :key="e" :value="e">{{ e }}</option>
           </select>
+          <p style="font-size: 12px; color: #666; margin-top: 6px">
+            Para registrar una ausencia o cancelar, usá los botones específicos: aplican la política No-Show.
+          </p>
         </div>
         <button @click="cambiarEstado" style="margin-bottom: 16px">Actualizar estado</button>
       </div>
@@ -31,7 +34,7 @@
 </template>
 
 <script>
-import { turnosApi } from '../services/api'
+import { turnosApi, getErrorMessage } from '../services/api'
 
 export default {
   name: 'TurnoDetalle',
@@ -39,35 +42,48 @@ export default {
     return {
       turno: null,
       nuevoEstado: 'Pendiente',
-      estados: ['Pendiente', 'Confirmado', 'Cancelado', 'Atendido', 'NoShow']
+      estados: ['Pendiente', 'Confirmado', 'Atendido']
     }
   },
   async mounted() {
-    try {
-      const res = await turnosApi.getById(this.$route.params.id)
-      this.turno = res.data
-      this.nuevoEstado = this.turno.estado
-    } catch {
-      alert('Error al procesar la solicitud')
-    }
+    await this.cargar()
   },
   methods: {
     formatFecha(fecha) {
       return new Date(fecha).toLocaleString('es-AR')
     },
+    async cargar() {
+      try {
+        const res = await turnosApi.getById(this.$route.params.id)
+        this.turno = res.data
+        this.nuevoEstado = this.turno.estado
+      } catch (e) {
+        alert(getErrorMessage(e))
+      }
+    },
     async cambiarEstado() {
       try {
         const res = await turnosApi.actualizarEstado(this.turno.id, { estado: this.nuevoEstado })
         this.turno = res.data
-      } catch {
-        alert('Error al procesar la solicitud')
+      } catch (e) {
+        alert(getErrorMessage(e))
       }
     },
     async cancelar() {
-      await turnosApi.cancelar(this.turno.id)
+      try {
+        await turnosApi.cancelar(this.turno.id)
+        await this.cargar()
+      } catch (e) {
+        alert(getErrorMessage(e))
+      }
     },
     async marcarAusencia() {
-      await turnosApi.marcarAusencia(this.turno.id)
+      try {
+        await turnosApi.marcarAusencia(this.turno.id)
+        await this.cargar()
+      } catch (e) {
+        alert(getErrorMessage(e))
+      }
     }
   }
 }
