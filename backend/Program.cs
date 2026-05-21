@@ -7,6 +7,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite("Data Source=turnos.db"));
 
+builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<NoShowPolicyService>();
 builder.Services.AddScoped<TurnoService>();
 
