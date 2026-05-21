@@ -40,7 +40,7 @@ public class TurnoService
                 "Para registrar una ausencia use POST /turnos/{id}/ausencia. Para cancelar use POST /turnos/{id}/cancelar.",
                 400);
 
-        var turno = await _context.Turnos.FindAsync(id);
+        var turno = await CargarTurnoCompletoAsync(id);
         if (turno is null)
             return ServiceResult<Turno>.Fail("Turno no encontrado.", 404);
 
@@ -98,14 +98,14 @@ public class TurnoService
         turno.Estado = EstadoTurno.Pendiente;
         _context.Turnos.Add(turno);
         await _context.SaveChangesAsync();
-        return ServiceResult<Turno>.Ok(turno);
+
+        var creado = await CargarTurnoCompletoAsync(turno.Id);
+        return ServiceResult<Turno>.Ok(creado!);
     }
 
     public async Task<ServiceResult<Turno>> CancelarAsync(int id)
     {
-        var turno = await _context.Turnos
-            .Include(t => t.Paciente)
-            .FirstOrDefaultAsync(t => t.Id == id);
+        var turno = await CargarTurnoCompletoAsync(id);
         if (turno is null)
             return ServiceResult<Turno>.Fail("Turno no encontrado.", 404);
 
@@ -123,9 +123,7 @@ public class TurnoService
 
     public async Task<ServiceResult<Turno>> MarcarAusenciaAsync(int id)
     {
-        var turno = await _context.Turnos
-            .Include(t => t.Paciente)
-            .FirstOrDefaultAsync(t => t.Id == id);
+        var turno = await CargarTurnoCompletoAsync(id);
         if (turno is null)
             return ServiceResult<Turno>.Fail("Turno no encontrado.", 404);
 
@@ -145,6 +143,12 @@ public class TurnoService
         await _context.SaveChangesAsync();
         return ServiceResult<Turno>.Ok(turno);
     }
+
+    private Task<Turno?> CargarTurnoCompletoAsync(int id) =>
+        _context.Turnos
+            .Include(t => t.Paciente)
+            .Include(t => t.Medico)
+            .FirstOrDefaultAsync(t => t.Id == id);
 
     private DateTime Now() => _time.GetUtcNow().UtcDateTime;
 
